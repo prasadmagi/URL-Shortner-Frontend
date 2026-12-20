@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from "react";
 import { MessageSquare, X, Send, Bot, User, Loader2 } from "lucide-react";
 import client from "../api/client";
+import MarkdownText from "./MarkdownText";
 
 export default function Chatbot({ user, isAdmin }) {
   const [isOpen, setIsOpen] = useState(false);
@@ -8,7 +9,24 @@ export default function Chatbot({ user, isAdmin }) {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [threadId, setThreadId] = useState(() => crypto.randomUUID());
+  const activeThreadRef = useRef(threadId);
   const messagesEndRef = useRef(null);
+
+  const getGreeting = () =>
+    user
+      ? `Hi ${user.name}! I am your AI assistant. ${isAdmin ? "I see you have Admin access. " : ""}How can I help you today?`
+      : "Hi! I am your AI assistant. How can I help you today?";
+
+  const handleClose = () => {
+    const newThreadId = crypto.randomUUID();
+    activeThreadRef.current = newThreadId;
+    setIsOpen(false);
+    setMessages([{ role: "model", text: getGreeting() }]);
+    setInput("");
+    setIsLoading(false);
+    setThreadId(newThreadId);
+  };
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -19,14 +37,9 @@ export default function Chatbot({ user, isAdmin }) {
   }, [messages]);
 
   useEffect(() => {
-    // Set dynamic initial message based on user state
-    const greeting = user 
-      ? `Hi ${user.name}! I am your AI assistant. ${isAdmin ? "I see you have Admin access. " : ""}How can I help you today?`
-      : "Hi! I am your AI assistant. How can I help you today?";
-      
-    // Only set it if we don't already have messages
+    // Only set initial greeting if we don't already have a conversation
     if (messages.length === 0 || messages.length === 1) {
-      setMessages([{ role: "model", text: greeting }]);
+      setMessages([{ role: "model", text: getGreeting() }]);
     }
   }, [user, isAdmin]);
 
@@ -41,6 +54,8 @@ export default function Chatbot({ user, isAdmin }) {
     setInput("");
     setIsLoading(true);
 
+    const requestThreadId = threadId;
+
     try {
       // Map UI messages to API format
       const history = messages.map(msg => ({
@@ -48,11 +63,19 @@ export default function Chatbot({ user, isAdmin }) {
         content: msg.text
       }));
 
-      const { data } = await client.post("/api/chat", { 
+      const { data } = await client.post("/api/chat", {
         message: userMessage,
+        threadId: requestThreadId,
         history,
-        userName: user?.name 
+        userName: user?.name,
       });
+
+      if (activeThreadRef.current !== requestThreadId) return;
+
+      if (data.threadId && data.threadId !== requestThreadId) {
+        activeThreadRef.current = data.threadId;
+        setThreadId(data.threadId);
+      }
       
       if (data.reply) {
         setMessages((prev) => [...prev, { role: "model", text: data.reply }]);
@@ -60,10 +83,13 @@ export default function Chatbot({ user, isAdmin }) {
         setMessages((prev) => [...prev, { role: "model", text: `Error: ${data.error}` }]);
       }
     } catch (error) {
+      if (activeThreadRef.current !== requestThreadId) return;
       console.error("Chatbot Error:", error);
       setMessages((prev) => [...prev, { role: "model", text: "Sorry, I am having trouble connecting to the server right now." }]);
     } finally {
-      setIsLoading(false);
+      if (activeThreadRef.current === requestThreadId) {
+        setIsLoading(false);
+      }
     }
   };
 
@@ -91,7 +117,11 @@ export default function Chatbot({ user, isAdmin }) {
 
         <button
           onClick={() => {
-            setIsOpen(!isOpen);
+            if (isOpen) {
+              handleClose();
+            } else {
+              setIsOpen(true);
+            }
             setShowTooltip(false);
           }}
           className="p-4 bg-gradient-to-r from-indigo-500 to-purple-600 text-white rounded-full shadow-lg hover:shadow-xl transition-all duration-300 flex items-center justify-center transform hover:scale-110"
@@ -110,7 +140,7 @@ export default function Chatbot({ user, isAdmin }) {
               <Bot size={24} />
               <h3 className="font-semibold text-lg">AI Assistant</h3>
             </div>
-            <button onClick={() => setIsOpen(false)} className="hover:bg-white/20 p-1 rounded-full transition-colors">
+            <button onClick={handleClose} className="hover:bg-white/20 p-1 rounded-full transition-colors">
               <X size={20} />
             </button>
           </div>
@@ -129,13 +159,13 @@ export default function Chatbot({ user, isAdmin }) {
                 )}
                 
                 <div
-                  className={`max-w-[75%] p-3 rounded-2xl text-sm leading-relaxed ${
+                  className={`max-w-[82%] p-3 rounded-2xl text-sm leading-relaxed ${
                     msg.role === "user"
                       ? "bg-indigo-600 text-white rounded-br-sm"
                       : "bg-white border border-gray-100 shadow-sm text-gray-800 rounded-bl-sm"
                   }`}
                 >
-                  {msg.text}
+                  <MarkdownText content={msg.text} isUser={msg.role === "user"} />
                 </div>
 
                 {msg.role === "user" && (
