@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { toast } from "react-toastify";
 import { getUserUrls, getUserStats, deleteUrl } from "../api/dashboardService";
 import { shortenUrl } from "../api/urlService";
+import { getShortUrl } from "../utils/url";
 import { useStaggerReveal, useTabContent } from "../hooks/useGsap";
 import PageShell from "./layout/PageShell";
 import TextType from "@/components/TextType/TextType";
@@ -83,7 +84,7 @@ export default function Dashboard({ user, onLogout, onBackToHome }) {
     setDeleteLoading(urlId);
     try {
       await deleteUrl(urlId);
-      setUrls(urls.filter((url) => url._id !== urlId));
+      setUrls(urls.filter((url) => (url._id || url.id || url.shortCode) !== urlId));
       toast.success("URL deleted successfully");
     } catch (err) {
       const message = err.response?.data?.message || "Failed to delete URL";
@@ -99,7 +100,11 @@ export default function Dashboard({ user, onLogout, onBackToHome }) {
   };
 
   const handleOpenUrl = (shortUrl) => {
-    window.open(shortUrl, "_blank");
+    if (!shortUrl) {
+      toast.error("Short URL is unavailable");
+      return;
+    }
+    window.open(shortUrl, "_blank", "noopener,noreferrer");
   };
 
   const formatDate = (dateString) => {
@@ -253,23 +258,37 @@ export default function Dashboard({ user, onLogout, onBackToHome }) {
                 </div>
               ) : (
                 <div className="divide-y divide-slate-700">
-                  {urls.map((url) => (
-                    <div
-                      key={url._id || url.shortCode}
-                      className="px-6 py-4 hover:bg-slate-700/50 transition"
-                    >
-                      <div className="flex items-start justify-between gap-4">
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-2 mb-2">
-                            <a
-                              href={url.shortUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="text-blue-400 hover:text-blue-300 font-mono text-sm break-all"
-                            >
-                              {url.shortUrl}
-                            </a>
-                          </div>
+                  {urls.map((url) => {
+                    const resolvedShortUrl =
+                      url.shortUrl || (url.shortCode ? getShortUrl(url.shortCode) : "");
+                    const itemKey = url._id || url.id || url.shortCode;
+
+                    return (
+                      <div
+                        key={itemKey}
+                        className="px-6 py-4 hover:bg-slate-700/50 transition"
+                      >
+                        <div className="flex items-start justify-between gap-4">
+                          <div className="flex-1 min-w-0">
+                            <div className="flex flex-wrap items-center gap-2 mb-2">
+                              <button
+                                type="button"
+                                onClick={() => handleCopyUrl(resolvedShortUrl)}
+                                className="inline-flex items-center gap-1 rounded-full border border-blue-500/40 bg-blue-500/10 px-2 py-0.5 text-xs text-blue-300 transition hover:bg-blue-500/20"
+                                title="Copy short URL"
+                                aria-label="Copy short URL"
+                              >
+                                Copy Short
+                              </button>
+                              <a
+                                href={resolvedShortUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-blue-400 hover:text-blue-300 font-mono text-sm break-all"
+                              >
+                                {resolvedShortUrl}
+                              </a>
+                            </div>
 
                           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300 mb-2">
                             <button
@@ -305,12 +324,14 @@ export default function Dashboard({ user, onLogout, onBackToHome }) {
 
                         <div className="flex items-center gap-2 shrink-0">
                           <button
-                            onClick={() => handleOpenUrl(url.shortUrl)}
-                            className="p-2 hover:bg-slate-600 rounded transition text-slate-400 hover:text-white"
-                            title="Open URL"
+                            type="button"
+                            onClick={() => handleOpenUrl(resolvedShortUrl)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/40 rounded-lg transition text-blue-300 hover:text-white text-xs font-medium"
+                            title="Open Short URL"
                           >
+                            <span>Open</span>
                             <svg
-                              className="w-5 h-5"
+                              className="w-4 h-4"
                               fill="none"
                               stroke="currentColor"
                               viewBox="0 0 24 24"
@@ -370,7 +391,8 @@ export default function Dashboard({ user, onLogout, onBackToHome }) {
                         </div>
                       </div>
                     </div>
-                  ))}
+                  );
+                })}
                 </div>
               )}
             </div>
